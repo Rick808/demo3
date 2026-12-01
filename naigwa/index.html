@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>奶蛙底片</title>
+  <link rel="icon" href="assets/naigwa-base.svg" />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="hero">
+      <img src="assets/naigwa-base.svg" alt="奶蛙底片，一只圆圆的浅奶油色青蛙" />
+      <div>
+        <h1>奶蛙底片</h1>
+        <p class="lede">上传一张图。如果里面有真人或动漫角色，就用这只奶蛙当底片，把对方的发型、发色、衣服、姿势、表情和配件套上去。风景和静物不会被改。</p>
+      </div>
+    </header>
+
+    <section id="dropzone" class="dropzone">
+      <h2>放入一张图片</h2>
+      <p>拖到这里，或从相册选择。处理只发生在这台设备上。</p>
+      <label class="file-btn">
+        选择图片
+        <input id="file" type="file" accept="image/*" />
+      </label>
+      <div class="samples">
+        <span>示例</span>
+        <button type="button" data-sample="samples/person.png">人物</button>
+        <button type="button" data-sample="samples/anime.png">动漫角色</button>
+        <button type="button" data-sample="samples/scenery.png">风景</button>
+      </div>
+    </section>
+
+    <section id="workspace" class="workspace hidden" data-verdict="">
+      <article class="panel">
+        <h2>原图</h2>
+        <div class="original-wrap">
+          <img id="original" alt="上传的原图" />
+        </div>
+      </article>
+      <article class="panel">
+        <h2>结果</h2>
+        <div id="banner" class="banner" role="status"></div>
+        <div class="result-wrap">
+          <canvas id="result" class="hidden" width="800" height="960"></canvas>
+          <div id="refused" class="refused hidden">
+            <img src="assets/naigwa-base.svg" alt="" />
+            <p id="refused-copy">奶蛙先待命。这张图没有人物或角色。</p>
+          </div>
+        </div>
+        <dl id="traits" class="traits hidden"></dl>
+        <div id="decide" class="decide hidden">
+          <button type="button" id="btn-yes" class="primary">图里有人物或角色，换成奶蛙</button>
+          <button type="button" id="btn-no">没有人物，保持原图</button>
+        </div>
+        <div id="actions" class="actions hidden">
+          <button type="button" id="btn-save" class="primary">下载奶蛙图</button>
+          <button type="button" id="btn-undo">其实没有人物</button>
+        </div>
+        <details id="signals">
+          <summary>这次检测看了什么</summary>
+          <ul id="signal-list"></ul>
+        </details>
+      </article>
+    </section>
+
+    <footer class="footnote">
+      <p>奶蛙底片是页面里的固定矢量图：圆身子、奶油色、大眼睛、小笑容。换装在浏览器里完成，不调用付费图像接口，图片也不会上传。</p>
+      <p>检测是启发式的：肤色、眼部暗点、高饱和发色，以及画面是不是大片天空或植物。背影、强遮挡、夜景、滤镜和很多人挤在一起时，可能会判成「不确定」，这时需要你确认。确认之后，颜色取自人物轮廓或画面中部，不是逐像素重绘。姿势只区分站立或坐下，以及手臂大致朝下、张开或举起。衣服、道具和配饰会收成主色和简单形状。</p>
+      <p>若检测认定是风景或静物，页面会明确拒绝换装，不能改判成角色。本地预览可在 <code>naigwa</code> 目录运行 <code>python3 -m http.server 8765</code>，然后打开 http://127.0.0.1:8765 。</p>
+    </footer>
+  </div>
+  <script src="js/detect.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
