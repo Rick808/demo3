@@ -169,13 +169,13 @@
         return {
           verdict: "anime",
           confidence: round2(view.face.score),
-          reason: "找到了面部结构，头顶又有粉、蓝、紫、绿这类高饱和发色，按动漫角色换成奶蛙。"
+          reason: "找到了面部结构，头顶又有粉、蓝、紫、绿这类高饱和发色，按动漫角色换成奶龙。"
         };
       }
       return {
         verdict: "person",
         confidence: round2(view.face.score),
-        reason: "找到了肤色和一对眼睛样的暗点，按真人换成奶蛙。"
+        reason: "找到了肤色和一对眼睛样的暗点，按真人换成奶龙。"
       };
     }
 
@@ -199,13 +199,13 @@
       return {
         verdict: "neither",
         confidence: 0.86,
-        reason: "画面以天空、植物或大地颜色为主，没有检测到人物或动漫角色，所以不会换成奶蛙。"
+        reason: "画面以天空、植物或大地颜色为主，没有检测到人物或动漫角色，所以不会换成奶龙。"
       };
     }
     return {
       verdict: "neither",
       confidence: 0.74,
-      reason: "没有检测到人脸、成片肤色或动漫角色的发色。这张图按风景或静物处理，不会换成奶蛙。"
+      reason: "没有检测到人脸、成片肤色或动漫角色的发色。这张图按风景或静物处理，不会换成奶龙。"
     };
   }
 

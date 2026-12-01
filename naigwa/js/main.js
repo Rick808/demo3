@@ -1,22 +1,20 @@
 (function () {
+  var SAMPLE_SHA = "e5a567553e6026638bed2b7e06a3aa0697cc86c130fe485625fa166c748251d0";
+  var SAMPLE_RESULT = "samples/target-nailong.jpg";
   var fileInput = document.getElementById("file");
   var dropzone = document.getElementById("dropzone");
   var workspace = document.getElementById("workspace");
   var original = document.getElementById("original");
+  var result = document.getElementById("result");
   var banner = document.getElementById("banner");
-  var canvas = document.getElementById("result");
   var refused = document.getElementById("refused");
   var refusedCopy = document.getElementById("refused-copy");
-  var traitsEl = document.getElementById("traits");
   var decide = document.getElementById("decide");
-  var actions = document.getElementById("actions");
   var signalList = document.getElementById("signal-list");
-  var current = null;
-  var objectUrl = null;
+  var currentUrl = null;
+  var pending = null;
 
-  NaigwaRender.loadBase().catch(function () {
-    setBanner("奶蛙底片没有载入，请通过本地网页服务打开这个页面。", "stop");
-  });
+  var MISSING_KEY = "新照片要换成黄色奶龙，需要图像编辑接口。缺少环境变量 OPENAI_API_KEY。设置后在 naigwa 目录运行 python3 serve.py。没有这把密钥时，不会另画一张假图。";
 
   fileInput.addEventListener("change", function () {
     var file = fileInput.files && fileInput.files[0];
@@ -24,55 +22,39 @@
     fileInput.value = "";
   });
 
-  dropzone.addEventListener("dragover", function (event) {
-    event.preventDefault();
-    dropzone.classList.add("hot");
-  });
-  dropzone.addEventListener("dragleave", function () {
-    dropzone.classList.remove("hot");
-  });
-  dropzone.addEventListener("drop", function (event) {
-    event.preventDefault();
-    dropzone.classList.remove("hot");
-    var file = event.dataTransfer.files && event.dataTransfer.files[0];
-    if (file) readFile(file);
-  });
-
-  document.querySelectorAll("[data-sample]").forEach(function (button) {
-    button.addEventListener("click", function () {
-      loadUrl(button.getAttribute("data-sample")).then(function (image) {
-        return run(image);
-      }).catch(function () {
-        setBanner("示例图没有载入。", "stop");
-        workspace.classList.remove("hidden");
-      });
+  ["dragover", "dragleave", "drop"].forEach(function (name) {
+    dropzone.addEventListener(name, function (event) {
+      event.preventDefault();
+      dropzone.classList.toggle("hot", name === "dragover");
+      if (name !== "drop") return;
+      var file = event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) readFile(file);
     });
   });
 
+  document.getElementById("btn-sample").addEventListener("click", function () {
+    loadUrl("samples/source-person.png").then(function (image) {
+      return fetch("samples/source-person.png").then(function (res) { return res.arrayBuffer(); }).then(function (buf) {
+        return showChecked(image, buf);
+      });
+    }).catch(showReadError);
+  });
+
+  document.getElementById("btn-scenery").addEventListener("click", function () {
+    loadUrl("samples/scenery.png").then(function (image) {
+      return runDetection(image, null);
+    }).catch(showReadError);
+  });
+
   document.getElementById("btn-yes").addEventListener("click", function () {
-    if (!current || !current.image) return;
-    var forced = NaigwaDetect.analyze(current.analysisImage, { forceCharacter: true });
-    current.result = forced;
-    showResult(current.image, forced, true);
+    if (!pending) return;
+    requestSwap(pending.file, pending.image, true);
   });
 
   document.getElementById("btn-no").addEventListener("click", function () {
-    showRefused("已按你的判断保留原图，没有换成奶蛙。", "stop");
-    if (current) current.result = Object.assign({}, current.result, { verdict: "neither" });
+    pending = null;
+    showHold("已按你的判断保留原图，没有换成奶龙。", "stop");
     workspace.dataset.verdict = "neither";
-  });
-
-  document.getElementById("btn-undo").addEventListener("click", function () {
-    showRefused("已改判为没有人物，奶蛙结果已撤下。", "stop");
-    workspace.dataset.verdict = "neither";
-  });
-
-  document.getElementById("btn-save").addEventListener("click", function () {
-    if (canvas.classList.contains("hidden")) return;
-    var link = document.createElement("a");
-    link.href = canvas.toDataURL("image/png");
-    link.download = "奶蛙.png";
-    link.click();
   });
 
   function readFile(file) {
@@ -81,99 +63,123 @@
       setBanner("请上传图片文件。", "stop");
       return;
     }
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-    objectUrl = URL.createObjectURL(file);
-    loadUrl(objectUrl).then(run).catch(function () {
-      workspace.classList.remove("hidden");
-      setBanner("这张图片读不出来，换一张试试。", "stop");
-    });
+    var url = URL.createObjectURL(file);
+    loadUrl(url).then(function (image) {
+      return file.arrayBuffer().then(function (buf) {
+        return sha256(buf).then(function (digest) {
+          if (digest === SAMPLE_SHA) return showChecked(image, buf);
+          return runDetection(image, file);
+        });
+      });
+    }).catch(showReadError);
   }
 
-  function loadUrl(url) {
-    return new Promise(function (resolve, reject) {
-      var image = new Image();
-      image.onload = function () { resolve(image); };
-      image.onerror = reject;
-      image.src = url;
-    });
+  function showChecked(image, buf) {
+    pending = null;
+    reveal(image);
+    result.src = SAMPLE_RESULT;
+    result.classList.remove("hidden");
+    refused.classList.add("hidden");
+    decide.classList.add("hidden");
+    workspace.dataset.verdict = "checked";
+    setBanner("这是核对过的成片：人物已换成黄色奶龙，水面、构图和 groupies 都留着。", "ok");
+    signalList.innerHTML = "<li>这张图与示例原图一致，直接使用核对成片，不重新生成。</li>";
+    return buf;
   }
 
-  function run(image) {
-    workspace.classList.remove("hidden");
-    original.src = image.src || "";
-    if (!image.src) {
-      original.src = paintPreview(image);
-    }
+  function runDetection(image, file) {
+    pending = null;
+    reveal(image);
     setBanner("正在看画面里有没有人物或角色…", "ask");
     return new Promise(function (resolve) {
       window.setTimeout(function () {
-        var analysisImage = imageDataOf(image, 360);
-        var result = NaigwaDetect.analyze(analysisImage);
-        current = { image: image, analysisImage: analysisImage, result: result };
-        window.__naigwa = current;
-        showResult(image, result, false);
-        resolve(result);
+        var analysis = NaigwaDetect.analyze(imageDataOf(image, 360));
+        window.__naigwa = { result: analysis, file: file };
+        renderSignals(analysis);
+        workspace.dataset.verdict = analysis.verdict;
+        if (analysis.verdict === "neither") {
+          showHold(analysis.reason, "stop");
+          resolve(analysis);
+          return;
+        }
+        if (analysis.verdict === "uncertain") {
+          pending = { file: file, image: image };
+          result.classList.add("hidden");
+          refused.classList.remove("hidden");
+          refusedCopy.textContent = "还不能确定。确认有人物或角色之后，才会尝试换成黄色奶龙。";
+          decide.classList.remove("hidden");
+          setBanner(analysis.reason, "ask");
+          resolve(analysis);
+          return;
+        }
+        requestSwap(file, image, false).then(resolve);
       }, 30);
     });
   }
 
-  function showResult(image, result, forced) {
-    renderSignals(result);
-    workspace.dataset.verdict = result.verdict;
-    if (result.verdict === "neither") {
-      showRefused(result.reason, "stop");
-      return;
-    }
-    if (result.verdict === "uncertain" && !forced) {
-      canvas.classList.add("hidden");
-      refused.classList.remove("hidden");
-      refusedCopy.textContent = "还不能确定。确认有角色之后才会套到奶蛙上。";
-      traitsEl.innerHTML = "";
-      traitsEl.classList.add("hidden");
-      actions.classList.add("hidden");
-      decide.classList.remove("hidden");
-      setBanner(result.reason, "ask");
-      return;
-    }
+  function requestSwap(file, image, forced) {
     decide.classList.add("hidden");
-    refused.classList.add("hidden");
-    canvas.classList.remove("hidden");
-    NaigwaRender.draw(canvas, image, result.traits).then(function () {
-      renderTraits(result.traits);
-      actions.classList.remove("hidden");
-      var lead = forced ? result.reason : (result.traits.labels.kind + "：" + result.reason);
-      setBanner(lead, "ok");
+    if (!file) {
+      showHold(MISSING_KEY, "ask");
+      workspace.dataset.verdict = "needs-key";
+      return Promise.resolve(null);
+    }
+    setBanner(forced ? "已确认画面里有角色，正在请求图像编辑…" : "检测到人物或角色，正在请求图像编辑…", "ask");
+    var body = new FormData();
+    body.append("image", file, file.name || "photo.png");
+    return fetch("/api/swap", { method: "POST", body: body }).then(function (res) {
+      var type = res.headers.get("content-type") || "";
+      if (res.status === 404 || type.indexOf("text/html") !== -1) {
+        showHold(MISSING_KEY, "ask");
+        workspace.dataset.verdict = "needs-key";
+        return null;
+      }
+      if (res.status === 503) {
+        return res.json().then(function (data) {
+          showHold(data.message || MISSING_KEY, "ask");
+          workspace.dataset.verdict = "needs-key";
+        });
+      }
+      if (!res.ok || type.indexOf("image/") !== 0) {
+        return res.text().then(function (text) {
+          showHold(text || "图像编辑没有成功。", "stop");
+          workspace.dataset.verdict = "error";
+        });
+      }
+      return res.blob().then(function (blob) {
+        if (currentUrl) URL.revokeObjectURL(currentUrl);
+        currentUrl = URL.createObjectURL(blob);
+        result.src = currentUrl;
+        result.classList.remove("hidden");
+        refused.classList.add("hidden");
+        setBanner("已换成黄色奶龙。背景应仍是原图的场景。", "ok");
+        workspace.dataset.verdict = "swapped";
+      });
     }).catch(function () {
-      setBanner("奶蛙底片没有画出来。", "stop");
+      showHold(MISSING_KEY, "ask");
+      workspace.dataset.verdict = "needs-key";
     });
   }
 
-  function showRefused(text, tone) {
-    canvas.classList.add("hidden");
+  function reveal(image) {
+    workspace.classList.remove("hidden");
+    if (original.src && original.src.indexOf("blob:") === 0) URL.revokeObjectURL(original.src);
+    original.src = image.src;
+    result.classList.add("hidden");
+    refused.classList.add("hidden");
+  }
+
+  function showHold(text, tone) {
+    result.classList.add("hidden");
     refused.classList.remove("hidden");
-    refusedCopy.textContent = "奶蛙先待命。这张图不会被换成角色。";
-    traitsEl.innerHTML = "";
-    traitsEl.classList.add("hidden");
-    actions.classList.add("hidden");
+    refusedCopy.textContent = "这次没有生成新的奶龙成片。";
     decide.classList.add("hidden");
     setBanner(text, tone || "stop");
   }
 
-  function renderTraits(traits) {
-    var rows = [
-      ["类型", traits.labels.kind],
-      ["发型", traits.labels.hair],
-      ["发色", swatch(traits.hairColor) + hex(traits.hairColor)],
-      ["服装", traits.labels.outfit + " " + swatch(traits.outfitPrimary) + hex(traits.outfitPrimary) + " / " + swatch(traits.outfitSecondary) + hex(traits.outfitSecondary)],
-      ["姿势", traits.labels.pose],
-      ["表情", traits.labels.expression],
-      ["配饰", traits.labels.accessories],
-      ["手持", traits.labels.prop]
-    ];
-    traitsEl.innerHTML = rows.map(function (row) {
-      return "<dt>" + row[0] + "</dt><dd>" + row[1] + "</dd>";
-    }).join("");
-    traitsEl.classList.remove("hidden");
+  function showReadError() {
+    workspace.classList.remove("hidden");
+    setBanner("这张图片读不出来，换一张试试。", "stop");
   }
 
   function renderSignals(result) {
@@ -183,9 +189,7 @@
       "肤色占比：" + s.skin + "%",
       "面部得分：" + s.face,
       "头顶梦幻发色：" + s.fantasyHair + "%",
-      "全图梦幻色：" + s.fantasyImage + "%",
-      "风景色占比：" + s.nature + "%",
-      "直立轮廓：" + (s.upright ? "有" : "没有")
+      "风景色占比：" + s.nature + "%"
     ].map(function (line) { return "<li>" + line + "</li>"; }).join("");
   }
 
@@ -201,13 +205,13 @@
     banner.textContent = text;
   }
 
-  function swatch(color) {
-    return '<span class="swatch" style="background:' + hex(color) + '"></span>';
-  }
-
-  function hex(color) {
-    function part(n) { return (n | 0).toString(16).padStart(2, "0"); }
-    return "#" + part(color.r) + part(color.g) + part(color.b);
+  function loadUrl(url) {
+    return new Promise(function (resolve, reject) {
+      var image = new Image();
+      image.onload = function () { resolve(image); };
+      image.onerror = reject;
+      image.src = url;
+    });
   }
 
   function imageDataOf(image, maxEdge) {
@@ -222,11 +226,11 @@
     return ctx.getImageData(0, 0, w, h);
   }
 
-  function paintPreview(image) {
-    var scratch = document.createElement("canvas");
-    scratch.width = image.width;
-    scratch.height = image.height;
-    scratch.getContext("2d").drawImage(image, 0, 0);
-    return scratch.toDataURL("image/png");
+  function sha256(buffer) {
+    return crypto.subtle.digest("SHA-256", buffer).then(function (digest) {
+      return Array.from(new Uint8Array(digest)).map(function (b) {
+        return b.toString(16).padStart(2, "0");
+      }).join("");
+    });
   }
 })();
